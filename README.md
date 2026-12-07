@@ -12,7 +12,7 @@ A small Java bot that looks for new **Werkstudent (working student) IT jobs** ar
    - have "Werkstudent" / "Working Student" in the title,
    - match an IT topic in the title or in the occupation (e.g. software, data, cyber, informatik),
    - do not contain excluded words (e.g. senior, lead).
-3. Remembers what it has already sent in `seen.txt` and only sends **new** postings.
+3. Remembers what it has already sent (in a `seen.txt` list) and only sends **new** postings.
 4. Sends one Telegram message per new posting (title, company, location, link).
 
 No external libraries are needed, only Java 11+ (the standard `HttpClient`).
@@ -27,13 +27,18 @@ No external libraries are needed, only Java 11+ (the standard `HttpClient`).
 
 ### 2. Run it on GitHub Actions
 
-1. Copy this repository to your own account (a fork works, but GitHub disables scheduled workflows in forks until you enable them in the **Actions** tab).
+1. Copy this repository to your own account. If you fork it, keep **"Copy the master branch only"** checked (so you do not get someone else's `seen-data` branch), and enable workflows in the **Actions** tab, because GitHub disables scheduled workflows in forks by default.
 2. Go to **Settings → Secrets and variables → Actions** and add two repository secrets:
    - `TELEGRAM_TOKEN`
    - `TELEGRAM_CHAT_ID`
 3. Open the **Actions** tab, choose **Job Bot** and click **Run workflow** once to test it.
 
-The workflow in `.github/workflows/job-bot.yml` then runs every day around 08:00 UTC. GitHub may start scheduled runs a bit late. After each run the bot commits the updated `seen.txt` back to the repository.
+The workflow in `.github/workflows/job-bot.yml` then runs every day around 08:00 UTC. GitHub may start scheduled runs a bit late. After each run the bot saves its list of already-sent postings to a separate `seen-data` branch (created automatically on the first run), so every user has their own list and the `main` branch stays clean.
+
+### Troubleshooting
+
+- **"0 new postings sent" although postings are listed:** the bot thinks it already sent them. Delete the `seen-data` branch in your repository (and any old `seen.txt` file) and run the workflow again.
+- **No Telegram message at all:** check that both secrets are set and that you sent a message to your bot first (Telegram bots cannot write to you before that).
 
 ### 3. Run it locally (optional)
 
@@ -46,6 +51,7 @@ java src/JobBot.java
 ```
 
 (On Linux or macOS use `export` instead of `set`.)
+"Locally the list is stored in seen.txt (ignored by Git)."
 
 ## Configuration
 
