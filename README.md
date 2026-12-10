@@ -42,6 +42,17 @@ Fill in [`profile.example.md`](profile.example.md) with your own data (studies, 
 
 For each new posting you then get the posting message and, right after it, the prompt. Copy the prompt into Claude; the instructions tell it to use only facts from your profile. Long prompts come in numbered parts (Telegram allows about 4000 characters per message). The bot sends at most 10 prompts per run (`MAX_PROMPTS_PER_RUN`).
 
+### Cover letter as PDF
+
+When Claude has written the letter, save its text (from the greeting to the signature) as `letter.txt` and turn it into an A4 PDF in German business letter layout:
+
+```
+mvnw package
+java -cp target/job-bot.jar de.erayaktas.jobbot.CoverLetterPdf letter.txt "ACME GmbH" "Darmstadt" "Werkstudent IT" Anschreiben.pdf
+```
+
+The letter head comes from your profile. Add these lines to `profile.md` (or the `APPLICANT_PROFILE` secret) if they are not there yet: `Name:`, `Adresse:` (e.g. `Musterstraße 1, 64283 Darmstadt`), `E-Mail:`, `Telefon:`. Without `Adresse:` the place in the date line is taken from `Wohnort:`. The PDF uses the standard font Helvetica: German umlauts and ß work, Turkish letters such as ş or ğ do not.
+
 ### Troubleshooting
 
 - **"0 new postings sent" although postings are listed:** the bot thinks it already sent them. Delete the `seen-data` branch in your repository (and any old `seen.txt` file) and run the workflow again.
