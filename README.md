@@ -13,7 +13,7 @@ A small Java bot that looks for new **Werkstudent (working student) IT jobs** ar
    - match an IT topic in the title or in the occupation (e.g. software, data, cyber, informatik),
    - do not contain excluded words (e.g. senior, lead).
 3. Remembers what it has already sent (in a `seen.txt` list) and only sends **new** postings.
-4. Sends one Telegram message per new posting (title, company, location, link) with two buttons: **✍️ Bewerben** and **⏭ Überspringen**.
+4. Sends one Telegram message per new posting (title, company, location, link) with two buttons: **✍️ Bewerben** and **⏭ Überspringen**. With an applicant profile, every posting also gets a **match score**, e.g. `⭐ 7/10 · passt: Java, Git · fehlt: Docker`, and the best matches come first (see "Match score" below).
 5. **✍️ Bewerben** (needs an applicant profile, see below): the bot sends a ready-to-paste **cover letter prompt** (your profile + the full posting text + instructions) and the contact e-mail if the posting has one. Paste it into [Claude](https://claude.ai) and you get a German Anschreiben for this posting. No API key needed.
 6. Send Claude's letter back to the bot **as a reply** to the prompt message (long-press the message → Reply). The bot answers with the letter as a **PDF** in German business letter layout, ready to attach. You review it and apply yourself.
 
@@ -55,6 +55,12 @@ java -cp target/job-bot.jar de.erayaktas.jobbot.CoverLetterPdf letter.txt "ACME 
 ```
 
 The letter head comes from your profile. Add these lines to `profile.md` (or the `APPLICANT_PROFILE` secret) if they are not there yet: `Name:`, `Adresse:` (e.g. `Musterstraße 1, 64283 Darmstadt`), `E-Mail:`, `Telefon:`. Without `Adresse:` the place in the date line is taken from `Wohnort:`. The PDF uses the standard font Helvetica: German umlauts and ß work, Turkish letters such as ş or ğ do not.
+
+### Match score
+
+Without any AI, the bot looks for known skills (Java, Python, SQL, Docker, Cloud, ...) in the posting text and checks which of them also appear in your profile: `score = 2 + 8 × (skills you have ÷ skills the posting names)`, from 2 to 10. A posting that names none of the known skills gets a neutral 5. The skill list is `SKILLS` in `MatchScore.java`; add your own skills to your profile so they count.
+
+To hide weak matches, add a repository **variable** (Settings → Secrets and variables → Actions → Variables) `MIN_SCORE`, e.g. `4`. Hidden postings are still remembered, so they do not come back.
 
 ### Troubleshooting
 
@@ -112,6 +118,7 @@ Everything is at the top of `src/main/java/de/erayaktas/jobbot/JobBot.java`:
 | `BA_QUERIES` | Search words at the Bundesagentur (Werkstudent, Working Student) |
 | `BA_RADIUS_KM` | Search radius around each city in km |
 | `ARBEITNOW_LOCATIONS` | Location words accepted from Arbeitnow |
+| `SKILLS` (in `MatchScore.java`) | Skills used for the match score |
 | `SEARCH_FROM_HOUR` | With `SEARCH_JOBS=daily`: search once a day from this hour (German time) |
 
 The instructions for the cover letter (length, tone, rules) are in `INSTRUCTIONS` in the `CoverLetterPrompt` class at the end of the same file.

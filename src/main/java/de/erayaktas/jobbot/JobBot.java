@@ -68,7 +68,7 @@ public class JobBot {
         boolean daily = "daily".equalsIgnoreCase(System.getenv("SEARCH_JOBS"));
         int hour = java.time.LocalTime.now(ZoneId.of("Europe/Berlin")).getHour();
         if (!daily || (!state.searchedToday(today) && hour >= SEARCH_FROM_HOUR)) {
-            searchAndSend(telegram, state);
+            searchAndSend(telegram, state, prompter == null ? "" : prompter.profile());
             state.markSearched(today);
         } else {
             System.out.println("Job search skipped (already done today or before " + SEARCH_FROM_HOUR + ":00).");
@@ -78,7 +78,7 @@ public class JobBot {
         state.save();
     }
 
-    static void searchAndSend(Telegram telegram, BotState state) throws Exception {
+    static void searchAndSend(Telegram telegram, BotState state, String profile) throws Exception {
         String[] cities = {"Darmstadt", "Frankfurt am Main"};
         Map<String, JobPosting> postings = new LinkedHashMap<>();   // key = refNr -> no duplicates
 
@@ -119,19 +119,53 @@ public class JobBot {
             seen.addAll(Files.readAllLines(seenFile, StandardCharsets.UTF_8));
         }
 
-        int sent = 0;
+        // New postings: load the full text (needed for the match score and later for the prompt)
+        List<JobPosting> fresh = new ArrayList<>();
         for (JobPosting posting : postings.values()) {
             if (seen.add(posting.refNr())) {   // true only if it was not in the set yet
-                // stored, so that a button press hours later still knows the posting
-                String id = state.savePosting(posting);
-                String message = posting.title() + "\n" + posting.company() + " - " + posting.location() + "\n" + posting.link();
-                telegram.sendMessage(message, UpdateHandler.buttonsFor(id));
-                sent++;
+                String description = fetchDescription(posting);
+                fresh.add(new JobPosting(posting.refNr(), posting.title(), posting.company(), posting.location(),
+                        posting.occupation(), posting.published(), posting.link(), description));
+                if (!posting.refNr().startsWith("arbeitnow:")) Thread.sleep(300);   // be polite to the API
             }
         }
 
+        // Best matches first; with a profile, postings below MIN_SCORE are not sent (but marked as seen)
+        boolean withScore = profile != null && !profile.isBlank();
+        String minScoreEnv = System.getenv("MIN_SCORE");   // empty in GitHub Actions when the variable is not set
+        int minScore = minScoreEnv == null || minScoreEnv.isBlank() ? 0 : Integer.parseInt(minScoreEnv.strip());
+        List<ScoredPosting> scored = new ArrayList<>();
+        for (JobPosting p : fresh) {
+            scored.add(new ScoredPosting(p, MatchScore.rate(p.title() + "\n" + p.description(), withScore ? profile : "")));
+        }
+        scored.sort((a, b) -> Integer.compare(b.score().score(), a.score().score()));
+
+        int sent = 0;
+        int hidden = 0;
+        for (ScoredPosting sp : scored) {
+            JobPosting posting = sp.posting();
+            if (withScore && sp.score().score() < minScore) {
+                hidden++;
+                continue;
+            }
+            // stored, so that a button press hours later still knows the posting
+            String id = state.savePosting(posting);
+            telegram.sendMessage(postingMessage(posting, withScore ? sp.score() : null), UpdateHandler.buttonsFor(id));
+            sent++;
+        }
+
         Files.write(seenFile, seen, StandardCharsets.UTF_8);
-        System.out.println(sent + " new postings sent (" + postings.size() + " matching in total).");
+        System.out.println(sent + " new postings sent, " + hidden + " below MIN_SCORE " + minScore
+                + " (" + postings.size() + " matching in total).");
+    }
+
+    record ScoredPosting(JobPosting posting, MatchScore score) {
+    }
+
+    static String postingMessage(JobPosting p, MatchScore score) {
+        return p.title() + "\n" + p.company() + " - " + p.location()
+                + (score != null ? "\n" + score.summary() : "")
+                + "\n" + p.link();
     }
 
     // Telegram allows 4096 characters per message, so a long prompt is sent in numbered parts
@@ -151,7 +185,7 @@ public class JobBot {
 
     // Full posting text: Arbeitnow sends it in the list, the Bundesagentur only on the detail page
     static String fetchDescription(JobPosting posting) {
-        if (posting.refNr().startsWith("arbeitnow:")) return posting.description();
+        if (posting.refNr().startsWith("arbeitnow:") || !posting.description().isBlank()) return posting.description();
         try {
             String page = get("https://www.arbeitsagentur.de/jobsuche/jobdetail/" + posting.refNr());
             if (page.startsWith("API error")) return "";

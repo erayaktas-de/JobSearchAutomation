@@ -44,7 +44,8 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          APPLICANT_PROFILE: ${{ secrets.APPLICANT_PROFILE }}       # optional: cover letter prompts and PDFs
+          APPLICANT_PROFILE: ${{ secrets.APPLICANT_PROFILE }}       # optional: cover letter prompts, PDFs, match score
+          MIN_SCORE: ${{ vars.MIN_SCORE }}                          # optional repository variable, e.g. 4
           SEEN_FILE: state/seen.txt
           STATE_DIR: state
           # hourly runs search for jobs only once a day; a manual run always searches
