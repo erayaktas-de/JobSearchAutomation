@@ -14,8 +14,9 @@ A small Java bot that looks for new **Werkstudent (working student) IT jobs** ar
    - do not contain excluded words (e.g. senior, lead).
 3. Remembers what it has already sent (in a `seen.txt` list) and only sends **new** postings.
 4. Sends one Telegram message per new posting (title, company, location, link).
+5. Optional: sends a ready-to-paste **cover letter prompt** for each new posting (your profile + the full posting text + instructions), together with the contact e-mail if the posting contains one. Paste it into [Claude](https://claude.ai) and you get a German Anschreiben for this posting. No API key needed; you review the letter and apply yourself.
 
-No external libraries are needed, only Java 11+ (the standard `HttpClient`).
+No external libraries are needed, only Java 21 (the standard `HttpClient`).
 
 ## Setup
 
@@ -35,6 +36,12 @@ No external libraries are needed, only Java 11+ (the standard `HttpClient`).
 
 The workflow in `.github/workflows/job-bot.yml` then runs every day around 08:00 UTC. GitHub may start scheduled runs a bit late. After each run the bot saves its list of already-sent postings to a separate `seen-data` branch (created automatically on the first run), so every user has their own list and the `main` branch stays clean.
 
+### Cover letter prompts (optional)
+
+Fill in [`profile.example.md`](profile.example.md) with your own data (studies, skills, experience, availability) and paste the text into the secret `APPLICANT_PROFILE`. Without it the bot works as before and only sends the postings.
+
+For each new posting you then get the posting message and, right after it, the prompt. Copy the prompt into Claude; the instructions tell it to use only facts from your profile. Long prompts come in numbered parts (Telegram allows about 4000 characters per message). The bot sends at most 10 prompts per run (`MAX_PROMPTS_PER_RUN`).
+
 ### Troubleshooting
 
 - **"0 new postings sent" although postings are listed:** the bot thinks it already sent them. Delete the `seen-data` branch in your repository (and any old `seen.txt` file) and run the workflow again.
@@ -50,8 +57,7 @@ set TELEGRAM_CHAT_ID=your-chat-id
 java src/JobBot.java
 ```
 
-(On Linux or macOS use `export` instead of `set`.)
-"Locally the list is stored in seen.txt (ignored by Git)."
+(On Linux or macOS use `export` instead of `set`.) Locally the profile is read from `profile.md` (copy `profile.example.md`), and the list of sent postings is stored in `seen.txt`. Both files are ignored by Git.
 
 ## Configuration
 
@@ -65,10 +71,14 @@ Everything is at the top of `src/JobBot.java`:
 | `MAX_AGE_DAYS` | Only postings published in the last N days |
 | `cities` (in `main`) | Cities searched at the Bundesagentur |
 | `ARBEITNOW_LOCATIONS` | Location words accepted from Arbeitnow |
+| `MAX_PROMPTS_PER_RUN` | Maximum cover letter prompts per run |
+
+The instructions for the cover letter (length, tone, rules) are in `INSTRUCTIONS` in the `CoverLetterPrompt` class at the end of `src/JobBot.java`.
 
 ## Notes
 
 - Tokens are never stored in the code. They are read from environment variables or GitHub Secrets.
+- Your profile stays private too: in GitHub it is a secret, locally `profile.md` is not committed. It only goes into the prompts the bot sends to your own Telegram chat.
 - The Bundesagentur API is a public endpoint without official documentation. It changed once already (v4 to v6), so it may need an update again some day.
 - Arbeitnow provides its API for free and asks users not to abuse it and to link back to the site. This bot makes only a few requests per day, and every Arbeitnow posting links to [arbeitnow.com](https://www.arbeitnow.com).
 - Built for personal use. Please respect the terms of the sources you use.

@@ -35,6 +35,9 @@ public class JobBot {
     static final int MAX_AGE_DAYS = 15;
     static final String[] ARBEITNOW_LOCATIONS = {"frankfurt", "darmstadt"};
     static final int ARBEITNOW_MAX_PAGES = 5;    // 300 ads per page
+    static final int MAX_PROMPTS_PER_RUN = 10;   // cover letter prompts per run (keeps Telegram readable)
+    static final int TELEGRAM_MAX_LENGTH = 4000; // Telegram allows 4096 characters per message
+    static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
 
     public static void main(String[] args) throws Exception {
         String token = System.getenv("TELEGRAM_TOKEN");
@@ -85,17 +88,79 @@ public class JobBot {
             seen.addAll(Files.readAllLines(seenFile, StandardCharsets.UTF_8));
         }
 
+        // Optional: ready-to-paste cover letter prompts (off when no applicant profile is set)
+        CoverLetterPrompt prompter = CoverLetterPrompt.fromEnv();
+
         int sent = 0;
+        int prompts = 0;
         for (JobPosting posting : postings.values()) {
             if (seen.add(posting.refNr())) {   // true only if it was not in the set yet
-                sendTelegram(token, chatId,
-                        posting.title() + "\n" + posting.company() + " - " + posting.location() + "\n" + posting.link());
+                boolean withPrompt = prompter != null && prompts < MAX_PROMPTS_PER_RUN;
+                String description = withPrompt ? fetchDescription(posting) : "";
+                String email = findEmail(description);
+
+                String message = posting.title() + "\n" + posting.company() + " - " + posting.location() + "\n" + posting.link();
+                if (email != null) message += "\nE-Mail: " + email;
+                if (withPrompt) message += "\nBetreff: Bewerbung als " + posting.title()
+                        + "\n\nDie nächste Nachricht kopieren und in Claude einfügen:";
+                sendTelegram(token, chatId, message);
                 sent++;
+
+                if (withPrompt) {
+                    String prompt = prompter.build(posting.title(), posting.company(), posting.location(), description);
+                    for (String part : splitForTelegram(prompt)) {
+                        sendTelegram(token, chatId, part);
+                    }
+                    prompts++;
+                }
             }
         }
 
         Files.write(seenFile, seen, StandardCharsets.UTF_8);
-        System.out.println(sent + " new postings sent (" + postings.size() + " matching in total).");
+        System.out.println(sent + " new postings sent (" + postings.size() + " matching in total), "
+                + prompts + " cover letter prompts.");
+    }
+
+    // Telegram allows 4096 characters per message, so a long prompt is sent in numbered parts
+    static List<String> splitForTelegram(String text) {
+        List<String> parts = new ArrayList<>();
+        int size = TELEGRAM_MAX_LENGTH - 20;
+        for (int start = 0; start < text.length(); start += size) {
+            parts.add(text.substring(start, Math.min(text.length(), start + size)));
+        }
+        if (parts.size() > 1) {
+            for (int i = 0; i < parts.size(); i++) {
+                parts.set(i, "(" + (i + 1) + "/" + parts.size() + ")\n" + parts.get(i));
+            }
+        }
+        return parts;
+    }
+
+    // Full posting text: Arbeitnow sends it in the list, the Bundesagentur only on the detail page
+    static String fetchDescription(JobPosting posting) {
+        if (posting.refNr().startsWith("arbeitnow:")) return posting.description();
+        try {
+            String page = get("https://www.arbeitsagentur.de/jobsuche/jobdetail/" + posting.refNr());
+            if (page.startsWith("API error")) return "";
+            String text = stringValue(page, "stellenangebotsBeschreibung");
+            return text.equals("-") ? "" : stripHtml(text);
+        } catch (Exception e) {
+            System.err.println("Could not load description for " + posting.refNr() + ": " + e.getMessage());
+            return "";
+        }
+    }
+
+    static String findEmail(String text) {
+        Matcher matcher = EMAIL.matcher(text);
+        return matcher.find() ? matcher.group() : null;
+    }
+
+    static String stripHtml(String html) {
+        return html.replaceAll("<[^>]+>", " ")
+                .replace("&amp;", "&").replace("&nbsp;", " ").replace("&quot;", "\"")
+                .replace("&lt;", "<").replace("&gt;", ">")
+                .replaceAll("[ \\t]+", " ")
+                .strip();
     }
 
     static String get(String url) throws Exception {
@@ -151,7 +216,8 @@ public class JobBot {
                         location,
                         tagsValue(chunk),
                         date.toString(),
-                        stringValue(chunk, "url")));
+                        stringValue(chunk, "url"),
+                        stripHtml(stringValue(chunk, "description"))));
             }
             System.out.println("Arbeitnow page " + page + ": " + total + " ads, " + local
                     + " in Frankfurt am Main/Darmstadt, oldest ad " + oldestOnPage);
@@ -246,7 +312,7 @@ public class JobBot {
 
 
     record JobPosting(String refNr, String title, String company, String location, String occupation, String published,
-    String link) {
+    String link, String description) {
     }
 
     static List<JobPosting> parse(String json) {
@@ -262,7 +328,8 @@ public class JobBot {
                     firstValue(chunk, "ort"),
                     firstValue(chunk, "hauptberuf"),
                     firstValue(chunk, "datumErsteVeroeffentlichung"),
-            "https://www.arbeitsagentur.de/jobsuche/jobdetail/" + firstValue(chunk, "referenznummer")));
+            "https://www.arbeitsagentur.de/jobsuche/jobdetail/" + firstValue(chunk, "referenznummer"),
+                    ""));   // the description is loaded later, only for new postings
         }
         return result;
     }
@@ -313,3 +380,64 @@ public class JobBot {
         }
     }
 
+/**
+ * Builds a ready-to-paste prompt for a cover letter (Anschreiben).
+ * The bot sends it to Telegram; you paste it into Claude (claude.ai) and get the letter there.
+ * No API key needed.
+ */
+class CoverLetterPrompt {
+
+    static final String INSTRUCTIONS = """
+            Schreibe mir ein Anschreiben auf Deutsch für diese Werkstudentenstelle.
+
+            Regeln:
+            - Nutze nur Fakten aus meinem Profil. Erfinde keine Erfahrungen, Kenntnisse, Noten oder Zertifikate.
+            - Wenn die Stelle etwas verlangt, das mein Profil nicht zeigt, verweise auf verwandte Erfahrung \
+            oder meine Lernbereitschaft, ohne es zu behaupten.
+            - Wähle die zwei oder drei Punkte aus meinem Profil, die am besten passen, und verbinde sie \
+            mit konkreten Aufgaben aus der Anzeige.
+            - Nenne meine Verfügbarkeit (Stunden pro Woche, Startdatum), falls sie im Profil steht.
+            - Wenn die Anzeige eine Ansprechperson nennt, sprich sie mit Namen an, sonst \
+            "Sehr geehrte Damen und Herren,".
+            - 180 bis 250 Wörter, natürlich und selbstbewusst, keine Floskeln.
+            - Unterschreibe mit meinem Namen aus dem Profil. Keine Platzhalter wie [Name].
+            - Gib nur den Brief aus, von der Anrede bis zur Unterschrift.""";
+
+    private final String profile;
+
+    private CoverLetterPrompt(String profile) {
+        this.profile = profile;
+    }
+
+    /**
+     * Returns null when no profile is set, so the bot keeps working as before.
+     * The profile comes from the APPLICANT_PROFILE variable (GitHub secret) or from profile.md.
+     */
+    static CoverLetterPrompt fromEnv() {
+        String profile = System.getenv("APPLICANT_PROFILE");
+        if (profile == null || profile.isBlank()) {
+            Path file = Paths.get(System.getenv().getOrDefault("PROFILE_FILE", "profile.md"));
+            try {
+                if (Files.exists(file)) profile = Files.readString(file, StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                System.err.println("Could not read " + file + ": " + e.getMessage());
+            }
+        }
+        if (profile == null || profile.isBlank()) {
+            System.out.println("No applicant profile found, cover letter prompts are off.");
+            return null;
+        }
+        return new CoverLetterPrompt(profile.strip());
+    }
+
+    String build(String title, String company, String location, String description) {
+        return INSTRUCTIONS + "\n\n"
+                + "<mein_profil>\n" + profile + "\n</mein_profil>\n\n"
+                + "<stellenanzeige>\n"
+                + "Titel: " + title + "\n"
+                + "Firma: " + company + "\n"
+                + "Ort: " + location + "\n\n"
+                + (description.isBlank() ? "(Keine Beschreibung verfügbar, nur der Titel ist bekannt.)" : description)
+                + "\n</stellenanzeige>";
+    }
+}
