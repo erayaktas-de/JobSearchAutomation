@@ -70,6 +70,8 @@ Everything is at the top of `src/JobBot.java`:
 | `EXCLUDED` | Words that remove a posting (senior, lead, ...) |
 | `MAX_AGE_DAYS` | Only postings published in the last N days |
 | `cities` (in `main`) | Cities searched at the Bundesagentur |
+| `BA_QUERIES` | Search words at the Bundesagentur (Werkstudent, Working Student) |
+| `BA_RADIUS_KM` | Search radius around each city in km |
 | `ARBEITNOW_LOCATIONS` | Location words accepted from Arbeitnow |
 | `MAX_PROMPTS_PER_RUN` | Maximum cover letter prompts per run |
 
@@ -79,6 +81,6 @@ The instructions for the cover letter (length, tone, rules) are in `INSTRUCTIONS
 
 - Tokens are never stored in the code. They are read from environment variables or GitHub Secrets.
 - Your profile stays private too: in GitHub it is a secret, locally `profile.md` is not committed. It only goes into the prompts the bot sends to your own Telegram chat.
-- The Bundesagentur API is a public endpoint without official documentation. It changed once already (v4 to v6), so it may need an update again some day.
+- The Bundesagentur API is a public endpoint without official documentation. It changed once already (v4 to v6), so it may need an update again some day. The bot searches all offer types, because most Werkstudent ads there are listed as "Praktikum/Trainee", not as "Arbeit", and it reads every result page.
 - Arbeitnow provides its API for free and asks users not to abuse it and to link back to the site. This bot makes only a few requests per day, and every Arbeitnow posting links to [arbeitnow.com](https://www.arbeitnow.com).
 - Built for personal use. Please respect the terms of the sources you use.

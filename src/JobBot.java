@@ -33,6 +33,10 @@ public class JobBot {
     };
     static final String[] EXCLUDED = {"senior", "lead", "vertrieb", "marketing", "pflege", "verkauf"};
     static final int MAX_AGE_DAYS = 15;
+    static final String[] BA_QUERIES = {"Werkstudent", "Working Student"};   // searched at the Bundesagentur
+    static final int BA_RADIUS_KM = 25;
+    static final int BA_PAGE_SIZE = 100;         // maximum the API returns per page
+    static final int BA_MAX_PAGES = 10;          // safety limit per city and query
     static final String[] ARBEITNOW_LOCATIONS = {"frankfurt", "darmstadt"};
     static final int ARBEITNOW_MAX_PAGES = 5;    // 300 ads per page
     static final int MAX_PROMPTS_PER_RUN = 10;   // cover letter prompts per run (keeps Telegram readable)
@@ -52,19 +56,18 @@ public class JobBot {
 
         // Source 1: Bundesagentur fuer Arbeit
         for (String city : cities) {
-            String response = search("Werkstudent", city);
-            if (response.startsWith("API error")) {
-                System.err.println(response);
-            }
-            List<JobPosting> parsed = parse(response);
-            int matched = 0;
-            for (JobPosting posting : parsed) {
-                if (matchesFilter(posting)) {
-                    postings.put(posting.refNr(), posting);
-                    matched++;
+            for (String query : BA_QUERIES) {
+                List<JobPosting> parsed = searchAllPages(query, city);
+                int matched = 0;
+                for (JobPosting posting : parsed) {
+                    if (matchesFilter(posting)) {
+                        postings.put(posting.refNr(), posting);
+                        matched++;
+                    }
                 }
+                System.out.println(city + " / \"" + query + "\": " + parsed.size() + " postings from API, "
+                        + matched + " matched the filter");
             }
-            System.out.println(city + ": " + parsed.size() + " postings from API, " + matched + " matched the filter");
         }
 
         // Source 2: Arbeitnow
@@ -287,12 +290,31 @@ public class JobBot {
         }
     }
 
-    static String search(String what, String where) throws Exception {
+    // Reads every result page of one search (the API returns at most BA_PAGE_SIZE postings per page)
+    static List<JobPosting> searchAllPages(String what, String where) throws Exception {
+        List<JobPosting> result = new ArrayList<>();
+        for (int page = 1; page <= BA_MAX_PAGES; page++) {
+            String response = search(what, where, page);
+            if (response.startsWith("API error")) {
+                System.err.println(response);
+                break;
+            }
+            List<JobPosting> parsed = parse(response);
+            result.addAll(parsed);
+            if (parsed.size() < BA_PAGE_SIZE) break;   // last page reached
+            Thread.sleep(300);                         // be polite to the API
+        }
+        return result;
+    }
+
+    static String search(String what, String where, int page) throws Exception {
+        // No "angebotsart" filter: most Werkstudent ads are listed as PRAKTIKUM_TRAINEE, not as ARBEIT
         String url = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs"
-                + "?angebotsart=1"
-                + "&was=" + encode(what)
+                + "?was=" + encode(what)
                 + "&wo=" + encode(where)
-                + "&umkreis=25&size=50";
+                + "&umkreis=" + BA_RADIUS_KM
+                + "&size=" + BA_PAGE_SIZE
+                + "&page=" + page;
 
 
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
