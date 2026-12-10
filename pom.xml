@@ -19,9 +19,17 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <junit.version>5.11.4</junit.version>
         <openpdf.version>3.0.7</openpdf.version>
+        <jackson.version>2.22.4</jackson.version>
     </properties>
 
     <dependencies>
+        <!-- Jackson: reads and writes JSON (Telegram's answers with buttons and replies are nested JSON) -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>${jackson.version}</version>
+        </dependency>
+
         <!-- OpenPDF: creates PDF files (used for the Anschreiben). Default scope "compile" = part of the bot -->
         <dependency>
             <groupId>com.github.librepdf</groupId>

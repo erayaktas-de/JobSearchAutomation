@@ -1,6 +1,6 @@
 # Werkstudent Job Bot
 
-A small Java bot that looks for new **Werkstudent (working student) IT jobs** around **Darmstadt and Frankfurt** and sends them to **Telegram**. It runs once a day on GitHub Actions, so no computer has to stay on.
+A small Java bot that looks for new **Werkstudent (working student) IT jobs** around **Darmstadt and Frankfurt** and sends them to **Telegram**, with buttons to prepare an application. It runs on GitHub Actions (free), so no computer or server has to stay on.
 
 ## How it works
 
@@ -13,10 +13,13 @@ A small Java bot that looks for new **Werkstudent (working student) IT jobs** ar
    - match an IT topic in the title or in the occupation (e.g. software, data, cyber, informatik),
    - do not contain excluded words (e.g. senior, lead).
 3. Remembers what it has already sent (in a `seen.txt` list) and only sends **new** postings.
-4. Sends one Telegram message per new posting (title, company, location, link).
-5. Optional: sends a ready-to-paste **cover letter prompt** for each new posting (your profile + the full posting text + instructions), together with the contact e-mail if the posting contains one. Paste it into [Claude](https://claude.ai) and you get a German Anschreiben for this posting. No API key needed; you review the letter and apply yourself.
+4. Sends one Telegram message per new posting (title, company, location, link) with two buttons: **✍️ Bewerben** and **⏭ Überspringen**.
+5. **✍️ Bewerben** (needs an applicant profile, see below): the bot sends a ready-to-paste **cover letter prompt** (your profile + the full posting text + instructions) and the contact e-mail if the posting has one. Paste it into [Claude](https://claude.ai) and you get a German Anschreiben for this posting. No API key needed.
+6. Send Claude's letter back to the bot **as a reply** to the prompt message (long-press the message → Reply). The bot answers with the letter as a **PDF** in German business letter layout, ready to attach. You review it and apply yourself.
 
-No external libraries are needed, only Java 21 (the standard `HttpClient`).
+The workflow runs every hour: it handles the buttons and replies of the last hour each time, and searches for new postings once a day (from 09:00 German time). Telegram keeps button presses and messages for 24 hours, so nothing gets lost between two runs. Buttons and replies therefore take up to an hour to be answered; start **Run workflow** in the Actions tab if you do not want to wait.
+
+Built with Java 21 and Maven; libraries: [Jackson](https://github.com/FasterXML/jackson) (JSON) and [OpenPDF](https://github.com/LibrePDF/OpenPDF) (PDF).
 
 ## Setup
 
@@ -34,17 +37,17 @@ No external libraries are needed, only Java 21 (the standard `HttpClient`).
    - `TELEGRAM_CHAT_ID`
 3. Open the **Actions** tab, choose **Job Bot** and click **Run workflow** once to test it.
 
-The workflow in `.github/workflows/job-bot.yml` then runs every day around 08:00 UTC. GitHub may start scheduled runs a bit late. After each run the bot saves its list of already-sent postings to a separate `seen-data` branch (created automatically on the first run), so every user has their own list and the `main` branch stays clean.
+The workflow in `.github/workflows/job-bot.yml` then runs every hour. GitHub may start scheduled runs a bit late. After each run the bot saves its state (already-sent postings, open applications, last Telegram update) to a separate `seen-data` branch (created automatically on the first run), so every user has their own state and the `master` branch stays clean. In a public repository GitHub Actions is free; in a private one the hourly runs use about 750 of the 2,000 free minutes per month.
 
 ### Cover letter prompts (optional)
 
 Fill in [`profile.example.md`](profile.example.md) with your own data (studies, skills, experience, availability) and paste the text into the secret `APPLICANT_PROFILE`. Without it the bot works as before and only sends the postings.
 
-For each new posting you then get the posting message and, right after it, the prompt. Copy the prompt into Claude; the instructions tell it to use only facts from your profile. Long prompts come in numbered parts (Telegram allows about 4000 characters per message). The bot sends at most 10 prompts per run (`MAX_PROMPTS_PER_RUN`).
+When you press **✍️ Bewerben** under a posting, you get the prompt for it. Copy the prompt into Claude; the instructions tell it to use only facts from your profile. Long prompts come in numbered parts (Telegram allows about 4000 characters per message).
 
 ### Cover letter as PDF
 
-When Claude has written the letter, save its text (from the greeting to the signature) as `letter.txt` and turn it into an A4 PDF in German business letter layout:
+Reply to the prompt message in Telegram with Claude's letter (from the greeting to the signature) and the bot sends back the PDF. You can also do it on your computer: save the letter as `letter.txt` and run
 
 ```
 mvnw package
@@ -57,6 +60,7 @@ The letter head comes from your profile. Add these lines to `profile.md` (or the
 
 - **"0 new postings sent" although postings are listed:** the bot thinks it already sent them. Delete the `seen-data` branch in your repository (and any old `seen.txt` file) and run the workflow again.
 - **No Telegram message at all:** check that both secrets are set and that you sent a message to your bot first (Telegram bots cannot write to you before that).
+- **Buttons or replies are not answered:** wait for the next hourly run or start **Run workflow**. Do not run the bot on your computer with the same token at the same time: whichever run fetches the Telegram updates first handles them.
 
 ### 3. Run it locally (optional)
 
@@ -80,7 +84,7 @@ java -jar target/job-bot.jar
 | `mvnw package` | Compiles, tests and builds `target/job-bot.jar` |
 | `mvnw clean` | Deletes the `target` folder |
 
- Locally the profile is read from `profile.md` (copy `profile.example.md`), and the list of sent postings is stored in `seen.txt`. Both files are ignored by Git.
+Locally the profile is read from `profile.md` (copy `profile.example.md`), the list of sent postings is stored in `seen.txt` and the rest of the state in the `state` folder. All of them are ignored by Git. A local run always searches for jobs; set `SEARCH_JOBS=daily` to search only once a day.
 
 ## Adapt it to your own search
 
@@ -108,11 +112,11 @@ Everything is at the top of `src/main/java/de/erayaktas/jobbot/JobBot.java`:
 | `BA_QUERIES` | Search words at the Bundesagentur (Werkstudent, Working Student) |
 | `BA_RADIUS_KM` | Search radius around each city in km |
 | `ARBEITNOW_LOCATIONS` | Location words accepted from Arbeitnow |
-| `MAX_PROMPTS_PER_RUN` | Maximum cover letter prompts per run |
+| `SEARCH_FROM_HOUR` | With `SEARCH_JOBS=daily`: search once a day from this hour (German time) |
 
 The instructions for the cover letter (length, tone, rules) are in `INSTRUCTIONS` in the `CoverLetterPrompt` class at the end of the same file.
 
-After a change, run `mvnw test` to check that the filter still works as expected (the tests are in `src/test/java/de/erayaktas/jobbot/JobBotTest.java`).
+After a change, run `mvnw test` to check that the filter still works as expected (the tests are in `src/test/java/de/erayaktas/jobbot/`).
 
 ## Notes
 

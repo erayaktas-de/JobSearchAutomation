@@ -41,7 +41,7 @@ public class JobBot {
     static final int BA_MAX_PAGES = 10;          // safety limit per city and query
     static final String[] ARBEITNOW_LOCATIONS = {"frankfurt", "darmstadt"};
     static final int ARBEITNOW_MAX_PAGES = 5;    // 300 ads per page
-    static final int MAX_PROMPTS_PER_RUN = 10;   // cover letter prompts per run (keeps Telegram readable)
+    static final int SEARCH_FROM_HOUR = 9;       // with SEARCH_JOBS=daily: search once a day from 09:00 German time
     static final int TELEGRAM_MAX_LENGTH = 4000; // Telegram allows 4096 characters per message
     static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
 
@@ -53,6 +53,32 @@ public class JobBot {
             return;
         }
 
+        Telegram telegram = new Telegram(token, chatId);
+        // In GitHub Actions the state lives in state/ (saved to the seen-data branch after every run)
+        BotState state = new BotState(Paths.get(System.getenv().getOrDefault("STATE_DIR", "state")));
+        // Optional: cover letter prompts and PDFs (off when no applicant profile is set)
+        CoverLetterPrompt prompter = CoverLetterPrompt.fromEnv();
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Berlin"));
+
+        // 1. What did you do in Telegram since the last run? (buttons pressed, cover letters sent)
+        int handled = new UpdateHandler(telegram, state, prompter, JobBot::fetchDescription, today).processUpdates();
+        System.out.println(handled + " Telegram updates handled.");
+
+        // 2. Search for new postings. SEARCH_JOBS=daily (GitHub Actions): only once a day, from 09:00 German time.
+        boolean daily = "daily".equalsIgnoreCase(System.getenv("SEARCH_JOBS"));
+        int hour = java.time.LocalTime.now(ZoneId.of("Europe/Berlin")).getHour();
+        if (!daily || (!state.searchedToday(today) && hour >= SEARCH_FROM_HOUR)) {
+            searchAndSend(telegram, state);
+            state.markSearched(today);
+        } else {
+            System.out.println("Job search skipped (already done today or before " + SEARCH_FROM_HOUR + ":00).");
+        }
+
+        state.prune(today);
+        state.save();
+    }
+
+    static void searchAndSend(Telegram telegram, BotState state) throws Exception {
         String[] cities = {"Darmstadt", "Frankfurt am Main"};
         Map<String, JobPosting> postings = new LinkedHashMap<>();   // key = refNr -> no duplicates
 
@@ -93,37 +119,19 @@ public class JobBot {
             seen.addAll(Files.readAllLines(seenFile, StandardCharsets.UTF_8));
         }
 
-        // Optional: ready-to-paste cover letter prompts (off when no applicant profile is set)
-        CoverLetterPrompt prompter = CoverLetterPrompt.fromEnv();
-
         int sent = 0;
-        int prompts = 0;
         for (JobPosting posting : postings.values()) {
             if (seen.add(posting.refNr())) {   // true only if it was not in the set yet
-                boolean withPrompt = prompter != null && prompts < MAX_PROMPTS_PER_RUN;
-                String description = withPrompt ? fetchDescription(posting) : "";
-                String email = findEmail(description);
-
+                // stored, so that a button press hours later still knows the posting
+                String id = state.savePosting(posting);
                 String message = posting.title() + "\n" + posting.company() + " - " + posting.location() + "\n" + posting.link();
-                if (email != null) message += "\nE-Mail: " + email;
-                if (withPrompt) message += "\nBetreff: Bewerbung als " + posting.title()
-                        + "\n\nDie nächste Nachricht kopieren und in Claude einfügen:";
-                sendTelegram(token, chatId, message);
+                telegram.sendMessage(message, UpdateHandler.buttonsFor(id));
                 sent++;
-
-                if (withPrompt) {
-                    String prompt = prompter.build(posting.title(), posting.company(), posting.location(), description);
-                    for (String part : splitForTelegram(prompt)) {
-                        sendTelegram(token, chatId, part);
-                    }
-                    prompts++;
-                }
             }
         }
 
         Files.write(seenFile, seen, StandardCharsets.UTF_8);
-        System.out.println(sent + " new postings sent (" + postings.size() + " matching in total), "
-                + prompts + " cover letter prompts.");
+        System.out.println(sent + " new postings sent (" + postings.size() + " matching in total).");
     }
 
     // Telegram allows 4096 characters per message, so a long prompt is sent in numbered parts
@@ -279,19 +287,6 @@ public class JobBot {
     }
 
 
-    static void sendTelegram(String token, String chatId, String text) throws Exception {
-        String body = "chat_id=" + encode(chatId) + "&text=" + encode(text);
-        HttpRequest request = HttpRequest
-                .newBuilder(URI.create("https://api.telegram.org/bot" + token + "/sendMessage"))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-        HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() != 200) {
-            System.err.println("Telegram error: " + response.body());
-        }
-    }
-
     // Reads every result page of one search (the API returns at most BA_PAGE_SIZE postings per page)
     static List<JobPosting> searchAllPages(String what, String where) throws Exception {
         List<JobPosting> result = new ArrayList<>();
@@ -431,6 +426,16 @@ class CoverLetterPrompt {
 
     private CoverLetterPrompt(String profile) {
         this.profile = profile;
+    }
+
+    /** The applicant profile text (also used for the letter head of the PDF). */
+    String profile() {
+        return profile;
+    }
+
+    /** For tests: a prompt builder with a given profile. */
+    static CoverLetterPrompt of(String profile) {
+        return new CoverLetterPrompt(profile);
     }
 
     /**

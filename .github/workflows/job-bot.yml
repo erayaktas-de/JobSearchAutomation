@@ -2,11 +2,15 @@ name: Job Bot
 
 on:
   schedule:
-    - cron: '0 8 * * *'      # 08:00 UTC = 09:00 in Germany during winter time (10:00 in summer)
-  workflow_dispatch:         # lets you start it manually from the Actions tab
+    - cron: '17 * * * *'     # every hour (at minute 17, when GitHub is less busy): handles the Telegram buttons
+  workflow_dispatch:         # lets you start it manually from the Actions tab (always searches for jobs)
 
 permissions:
-  contents: write            # needed to save the seen list to the seen-data branch
+  contents: write            # needed to save the state to the seen-data branch
+
+concurrency:
+  group: job-bot             # never two runs at the same time (they would both write the state)
+  cancel-in-progress: false
 
 jobs:
   run-bot:
@@ -25,7 +29,7 @@ jobs:
       - name: Build and test
         run: ./mvnw -B package     # compiles, runs the tests, builds target/job-bot.jar
 
-      - name: Load seen list
+      - name: Load state
         run: |
           REPO_URL="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
           if git ls-remote --exit-code --heads origin seen-data; then
@@ -40,15 +44,18 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          APPLICANT_PROFILE: ${{ secrets.APPLICANT_PROFILE }}       # optional: cover letter prompts
+          APPLICANT_PROFILE: ${{ secrets.APPLICANT_PROFILE }}       # optional: cover letter prompts and PDFs
           SEEN_FILE: state/seen.txt
+          STATE_DIR: state
+          # hourly runs search for jobs only once a day; a manual run always searches
+          SEARCH_JOBS: ${{ github.event_name == 'schedule' && 'daily' || 'always' }}
         run: java -jar target/job-bot.jar
 
-      - name: Save seen list
+      - name: Save state
         run: |
           cd state
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add seen.txt
-          git diff --staged --quiet || git commit -m "Update seen postings"
+          git add -A
+          git diff --staged --quiet || git commit -m "Update bot state"
           git push origin seen-data
