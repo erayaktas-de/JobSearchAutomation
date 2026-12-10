@@ -59,6 +59,18 @@ java src/JobBot.java
 
 (On Linux or macOS use `export` instead of `set`.) Locally the profile is read from `profile.md` (copy `profile.example.md`), and the list of sent postings is stored in `seen.txt`. Both files are ignored by Git.
 
+## Adapt it to your own search
+
+The bot is set up for IT working-student jobs around Darmstadt and Frankfurt. To use it for yourself:
+
+1. **Your data:** nothing personal is in the code. Write your own profile from [`profile.example.md`](profile.example.md) and put it into your own `APPLICANT_PROFILE` secret (or a local `profile.md`). Use your own `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID`.
+2. **Your city:** change `cities` in `main` (searched at the Bundesagentur, e.g. `"München"`) and `ARBEITNOW_LOCATIONS` to the same places in lowercase (e.g. `"münchen"`, `"munich"`). Adjust `BA_RADIUS_KM` if you want a wider area.
+3. **Your field:** replace the words in `TOPICS` with your field, e.g. `"marketing"`, `"controlling"`, `"finance"` for business jobs. Remove those words from `EXCLUDED` if they are listed there.
+4. **Another kind of job:** for internships instead of working-student jobs, change `REQUIRED` (e.g. `"praktikum"`, `"internship"`) and `BA_QUERIES` (e.g. `"Praktikum"`).
+5. **Your cover letter style:** edit `INSTRUCTIONS` in the `CoverLetterPrompt` class, e.g. to get the letter in English or to change its length.
+
+After a change, push it and start **Run workflow** once in the Actions tab to check the log.
+
 ## Configuration
 
 Everything is at the top of `src/JobBot.java`:
