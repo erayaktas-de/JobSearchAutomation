@@ -20,6 +20,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven             # keeps downloaded libraries between runs, so builds are faster
+
+      - name: Build and test
+        run: ./mvnw -B package     # compiles, runs the tests, builds target/job-bot.jar
 
       - name: Load seen list
         run: |
@@ -38,7 +42,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           APPLICANT_PROFILE: ${{ secrets.APPLICANT_PROFILE }}       # optional: cover letter prompts
           SEEN_FILE: state/seen.txt
-        run: java src/JobBot.java
+        run: java -jar target/job-bot.jar
 
       - name: Save seen list
         run: |

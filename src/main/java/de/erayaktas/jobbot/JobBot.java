@@ -1,3 +1,5 @@
+package de.erayaktas.jobbot;
+
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;

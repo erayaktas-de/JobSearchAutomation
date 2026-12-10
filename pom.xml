@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  pom.xml = "Project Object Model". Maven reads this file to know
+  what the project is, which libraries it needs and how to build it.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- The project's "coordinates": together they name this project uniquely -->
+    <groupId>de.erayaktas</groupId>        <!-- who: usually a reversed domain -->
+    <artifactId>job-bot</artifactId>       <!-- what: the project name -->
+    <version>1.0.0</version>               <!-- which version -->
+    <packaging>jar</packaging>             <!-- result of the build: a .jar file -->
+
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <junit.version>5.11.4</junit.version>
+    </properties>
+
+    <dependencies>
+        <!-- JUnit 5 for tests. scope "test" = only used by the tests, not inside the bot's .jar -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <!-- target/job-bot.jar instead of target/job-bot-1.0.0.jar, so scripts can use a fixed name -->
+        <finalName>job-bot</finalName>
+
+        <plugins>
+            <!-- Compiles the code (version pinned, so every build behaves the same) -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+            </plugin>
+
+            <!-- Runs the tests in src/test/java during "mvn test" and "mvn package" -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.2</version>
+            </plugin>
+
+            <!-- Builds the .jar and writes the main class into it, so "java -jar target/job-bot.jar" works -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.2</version>
+                <configuration>
+                    <archive>
+                        <manifest>
+                            <mainClass>de.erayaktas.jobbot.JobBot</mainClass>
+                        </manifest>
+                    </archive>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

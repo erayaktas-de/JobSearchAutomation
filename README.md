@@ -49,15 +49,27 @@ For each new posting you then get the posting message and, right after it, the p
 
 ### 3. Run it locally (optional)
 
-Set the two environment variables and start the file directly:
+The project is built with [Maven](https://maven.apache.org). You do not need to install Maven: the Maven Wrapper (`mvnw` / `mvnw.cmd`) downloads the right version on first use. Only Java 21 is needed.
+
+Build the bot (this also runs the tests) and start it:
 
 ```
 set TELEGRAM_TOKEN=your-token
 set TELEGRAM_CHAT_ID=your-chat-id
-java src/JobBot.java
+mvnw package
+java -jar target/job-bot.jar
 ```
 
-(On Linux or macOS use `export` instead of `set`.) Locally the profile is read from `profile.md` (copy `profile.example.md`), and the list of sent postings is stored in `seen.txt`. Both files are ignored by Git.
+(On Linux or macOS use `export` instead of `set` and `./mvnw` instead of `mvnw`.) Useful commands:
+
+| Command | What it does |
+|---|---|
+| `mvnw compile` | Compiles the code into `target/classes` |
+| `mvnw test` | Compiles and runs the tests in `src/test/java` |
+| `mvnw package` | Compiles, tests and builds `target/job-bot.jar` |
+| `mvnw clean` | Deletes the `target` folder |
+
+ Locally the profile is read from `profile.md` (copy `profile.example.md`), and the list of sent postings is stored in `seen.txt`. Both files are ignored by Git.
 
 ## Adapt it to your own search
 
@@ -73,7 +85,7 @@ After a change, push it and start **Run workflow** once in the Actions tab to ch
 
 ## Configuration
 
-Everything is at the top of `src/JobBot.java`:
+Everything is at the top of `src/main/java/de/erayaktas/jobbot/JobBot.java`:
 
 | Setting | What it does |
 |---|---|
@@ -87,7 +99,9 @@ Everything is at the top of `src/JobBot.java`:
 | `ARBEITNOW_LOCATIONS` | Location words accepted from Arbeitnow |
 | `MAX_PROMPTS_PER_RUN` | Maximum cover letter prompts per run |
 
-The instructions for the cover letter (length, tone, rules) are in `INSTRUCTIONS` in the `CoverLetterPrompt` class at the end of `src/JobBot.java`.
+The instructions for the cover letter (length, tone, rules) are in `INSTRUCTIONS` in the `CoverLetterPrompt` class at the end of the same file.
+
+After a change, run `mvnw test` to check that the filter still works as expected (the tests are in `src/test/java/de/erayaktas/jobbot/JobBotTest.java`).
 
 ## Notes
 
