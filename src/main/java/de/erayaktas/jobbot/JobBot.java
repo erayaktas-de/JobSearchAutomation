@@ -54,11 +54,11 @@ public class JobBot {
         }
 
         Telegram telegram = new Telegram(token, chatId);
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Berlin"));
         // In GitHub Actions the state lives in state/ (saved to the seen-data branch after every run)
-        BotState state = new BotState(Paths.get(System.getenv().getOrDefault("STATE_DIR", "state")));
+        BotState state = new BotState(Paths.get(System.getenv().getOrDefault("STATE_DIR", "state")), today);
         // Optional: cover letter prompts and PDFs (off when no applicant profile is set)
         CoverLetterPrompt prompter = CoverLetterPrompt.fromEnv();
-        LocalDate today = LocalDate.now(ZoneId.of("Europe/Berlin"));
 
         // 1. What did you do in Telegram since the last run? (buttons pressed, cover letters sent)
         int handled = new UpdateHandler(telegram, state, prompter, JobBot::fetchDescription, today).processUpdates();

@@ -91,7 +91,7 @@ class UpdateHandlerTest {
     @BeforeEach
     void setUp() throws Exception {
         telegram = new FakeTelegram();
-        state = new BotState(stateDir);
+        state = new BotState(stateDir, TODAY);
         CoverLetterPrompt prompter = CoverLetterPrompt.of("Name: Max Mustermann\nWohnort: Darmstadt\nKenntnisse: Java");
         handler = new UpdateHandler(telegram, state, prompter,
                 p -> "Wir suchen Unterstützung. Bewerbung an jobs@acme.de", TODAY);
@@ -203,7 +203,7 @@ class UpdateHandlerTest {
         state.save();
 
         // next hour: a new process reads the same folder
-        BotState next = new BotState(stateDir);
+        BotState next = new BotState(stateDir, TODAY.plusDays(1));
         assertEquals(6, next.offset());
         assertEquals(postingId, next.pendingPosting(100).orElseThrow());
         assertEquals("ACME GmbH", next.loadPosting(postingId).orElseThrow().company());
@@ -215,6 +215,14 @@ class UpdateHandlerTest {
         state.prune(TODAY.plusDays(BotState.KEEP_DAYS + 1));
         assertTrue(state.loadPosting(postingId).isEmpty());
         assertTrue(state.pendingPosting(100).isEmpty());
+    }
+
+    @Test
+    void entriesExactlyKeepDaysOldAreKept() throws Exception {
+        state.addPending(100, postingId);
+        state.prune(TODAY.plusDays(BotState.KEEP_DAYS));
+        assertTrue(state.loadPosting(postingId).isPresent());
+        assertTrue(state.pendingPosting(100).isPresent());
     }
 
     @Test

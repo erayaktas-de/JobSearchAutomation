@@ -29,10 +29,13 @@ public class BotState {
     private final Path dir;
     private final Path postingsDir;
     private final Properties pending = new Properties();
+    private final LocalDate today;   // given from outside (not LocalDate.now()), so tests do not depend on the real date
     private long offset;
 
-    public BotState(Path dir) throws IOException {
+    /** @param today the current day in German time; used as date for new entries */
+    public BotState(Path dir, LocalDate today) throws IOException {
         this.dir = dir;
+        this.today = today;
         this.postingsDir = dir.resolve("postings");
         Files.createDirectories(postingsDir);
         Path offsetFile = dir.resolve("offset.txt");
@@ -79,7 +82,7 @@ public class BotState {
         props.setProperty("published", p.published());
         props.setProperty("link", p.link());
         props.setProperty("description", p.description());
-        props.setProperty("saved", LocalDate.now().toString());
+        props.setProperty("saved", today.toString());
         try (Writer w = Files.newBufferedWriter(postingsDir.resolve(id + ".properties"), StandardCharsets.UTF_8)) {
             props.store(w, null);
         }
@@ -102,7 +105,7 @@ public class BotState {
     // --- Messages that wait for a cover letter as reply ---
 
     public void addPending(long messageId, String postingId) {
-        pending.setProperty(Long.toString(messageId), postingId + "," + LocalDate.now());
+        pending.setProperty(Long.toString(messageId), postingId + "," + today);
     }
 
     public Optional<String> pendingPosting(long messageId) {
